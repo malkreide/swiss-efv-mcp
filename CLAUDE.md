@@ -338,3 +338,43 @@ Leiter erneut — am 1.8.2026 waren das vier Tests und 17 Minuten. Budget mal
 Anzahl Live-Tests muss deshalb deutlich unter dem Job-Timeout bleiben;
 `test_live_budget_fits_the_job_timeout` hält die beiden Zahlen zusammen und
 liest sie dort, wo sie stehen.
+
+**Zwei Samstage, ein Host weg.** Am 28.11. und am 5.12.2026 fiel die
+Live-Suite mit fünf von sieben Tests, beide Male gleich:
+
+```
+UpstreamError: Upstream unreachable after 4 attempt(s), all 4 attempts used:
+ConnectTimeout: no further detail (host=www.data.finance.admin.ch)
+```
+
+Der Timeout lag im TLS-Handshake (`start_tls`), nicht im Lesen. Die beiden
+Tests dazwischen, `test_live_budget_breakdown` und
+`test_live_by_institution_personalausgaben`, liefen in **derselben Minute**
+grün — sie lesen von `www.efv.admin.ch`. Das ist die Positivkontrolle aus dem
+Abschnitt über den 403: Der Runner hatte Netz, ein anderer Bundes-Host
+antwortete, weg war genau einer. Ein «alle Live-Tests rot» hätte das nicht
+unterschieden.
+
+| Lauf | Start (UTC) | roter Zeitraum | Ergebnis |
+|---|---|---|---|
+| #133, Sa 28.11. | 14:26 | 14:27–14:31 | 5 rot, 2 grün |
+| #139, Sa 5.12. | 14:37 | 14:38–14:43 | 5 rot, 2 grün |
+
+Beide Male lief der nächste Lauf am Sonntag grün, und am 7.12. antwortete die
+Quelle direkt mit 200 in rund 2 s, Datei unverändert (462'362 B,
+Last-Modified 22.9.2026). `classify_live_run.py` hatte beide Läufe als
+`unknown` eingestuft («alle 5 Fehlschläge sind Transportfehler») und das
+Issue nicht angefasst. Die Einordnung tat, wofür sie gebaut ist; zu tun war
+nichts.
+
+**Was die beiden Läufe nicht hergeben: ein Wartungsfenster.** Sieben weitere
+Samstage seit dem 10.10. liefen grün — alle mit früherem Start, der späteste
+am 21.11. um 13:38. Zwei Treffer zur selben Stunde passen zu einem Fenster am
+Samstagnachmittag, ebenso zu zwei Zufällen. Erst ein dritter Samstag nach
+14:00 entscheidet; ein grüner zur selben Stunde spräche dagegen.
+
+Dass die Läufe überhaupt am Nachmittag liegen, ist ein eigener Befund: Der
+Cron steht auf `27 5 * * *`, gestartet hat GitHub die geplanten Läufe im
+Oktober zwischen 09:35 und 13:23 und am 5.12. um 14:37 — vier bis neun Stunden
+zu spät. «Nachtlauf» heisst hier also nicht Nacht. Wer eine Uhrzeit
+aus dem Cron liest, liest die falsche; die Startzeit steht im Lauf.
