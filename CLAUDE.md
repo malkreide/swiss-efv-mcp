@@ -339,42 +339,77 @@ Anzahl Live-Tests muss deshalb deutlich unter dem Job-Timeout bleiben;
 `test_live_budget_fits_the_job_timeout` hält die beiden Zahlen zusammen und
 liest sie dort, wo sie stehen.
 
-**Zwei Samstage, ein Host weg.** Am 28.11. und am 5.12.2026 fiel die
-Live-Suite mit fünf von sieben Tests, beide Male gleich:
+**Ein Host, der zunehmend wegfällt.** Seit dem 28.11.2026 fällt die
+Live-Suite immer wieder mit fünf von sieben Tests, jedes Mal gleich:
 
 ```
 UpstreamError: Upstream unreachable after 4 attempt(s), all 4 attempts used:
 ConnectTimeout: no further detail (host=www.data.finance.admin.ch)
 ```
 
-Der Timeout lag im TLS-Handshake (`start_tls`), nicht im Lesen. Die beiden
+Der Timeout liegt nie im Lesen, sondern im Verbindungsaufbau — bis zum
+11.12. im TLS-Handshake (`start_tls`), am 16.12. schon davor, beim
+TCP-Aufbau (`connect_tcp`). Der Host nahm also zuerst die Verbindung an und
+liess den Handshake hängen, zuletzt nahm er sie gar nicht mehr an. Die beiden
 Tests dazwischen, `test_live_budget_breakdown` und
-`test_live_by_institution_personalausgaben`, liefen in **derselben Minute**
+`test_live_by_institution_personalausgaben`, laufen in **derselben Minute**
 grün — sie lesen von `www.efv.admin.ch`. Das ist die Positivkontrolle aus dem
 Abschnitt über den 403: Der Runner hatte Netz, ein anderer Bundes-Host
 antwortete, weg war genau einer. Ein «alle Live-Tests rot» hätte das nicht
 unterschieden.
 
-| Lauf | Start (UTC) | roter Zeitraum | Ergebnis |
-|---|---|---|---|
-| #133, Sa 28.11. | 14:26 | 14:27–14:31 | 5 rot, 2 grün |
-| #139, Sa 5.12. | 14:37 | 14:38–14:43 | 5 rot, 2 grün |
+| Lauf | Start (UTC) | roter Zeitraum | Runner-Region | Timeout in |
+|---|---|---|---|---|
+| #133, Sa 28.11. | 14:26 | 14:27–14:31 | westus3 (Azure) | `start_tls` |
+| #139, Sa 5.12. | 14:37 | 14:38–14:43 | westus3 (Azure) | `start_tls` |
+| #145, Fr 11.12. | 22:14 | 22:16–22:20 | us-west-2 (AWS) | `start_tls` |
+| #149, Mi 16.12. | 01:26 | 01:28–01:32 | centralus (Azure) | `connect_tcp` |
+| #150, Mi 16.12. | 16:13 | 16:14–16:19 | us-east-1 (AWS) | `connect_tcp` |
 
-Beide Male lief der nächste Lauf am Sonntag grün, und am 7.12. antwortete die
-Quelle direkt mit 200 in rund 2 s, Datei unverändert (462'362 B,
-Last-Modified 22.9.2026). `classify_live_run.py` hatte beide Läufe als
-`unknown` eingestuft («alle 5 Fehlschläge sind Transportfehler») und das
-Issue nicht angefasst. Die Einordnung tat, wofür sie gebaut ist; zu tun war
-nichts.
+Jedes Mal fünf rot, zwei grün, und jedes Mal stufte `classify_live_run.py`
+den Lauf als `unknown` ein («alle 5 Fehlschläge sind Transportfehler») und
+liess das Issue in Ruhe. Abgefragt von ausserhalb der Runner antwortete die
+Quelle am 7.12. und am 17.12. mit 200 in rund 2 s, Datei unverändert
+(462'362 B, Last-Modified 22.9.2026).
 
-**Was die beiden Läufe nicht hergeben: ein Wartungsfenster.** Sieben weitere
-Samstage seit dem 10.10. liefen grün — alle mit früherem Start, der späteste
-am 21.11. um 13:38. Zwei Treffer zur selben Stunde passen zu einem Fenster am
-Samstagnachmittag, ebenso zu zwei Zufällen. Erst ein dritter Samstag nach
-14:00 entscheidet; ein grüner zur selben Stunde spräche dagegen.
+**Die Häufung ist gezählt, die Ursache nicht.** Geplante Läufe mit diesem
+Muster:
 
-Dass die Läufe überhaupt am Nachmittag liegen, ist ein eigener Befund: Der
+| Zeitraum | Läufe | Host weg |
+|---|---|---|
+| 1.10.–19.11. | 50 | 0 |
+| 20.11.–4.12. | 14 | 1 |
+| 5.12.–16.12. | 12 | 4 |
+
+(Der einzige andere rote Lauf der Spanne, #111 am 6.11., gehört nicht dazu:
+Dort antwortete der Host, lieferte aber eine Datei ohne Zeilen — `finding`,
+nicht `unknown`.)
+
+Zwei Erklärungen sind gemessen ausgeschlossen:
+
+- **Ein Samstagsfenster.** Hier stand bis zum 17.12. die Vermutung, der Host
+  sei samstagnachmittags weg; die ersten zwei Ausfälle lagen beide an einem
+  Samstag gegen 14:30. Der Absatz nannte selbst, was sie widerlegt: einen
+  grünen Samstag nach 14:00. Den gab es am 12.12. um 20:56, dazu drei
+  Ausfälle an einem Freitag und zwei Mittwochen zu drei verschiedenen
+  Tageszeiten. Die gemeinsame Stunde der ersten zwei trug nichts.
+- **Die Runner-Region.** Die fünf Ausfälle verteilen sich über vier Regionen
+  in zwei Clouds; in jeder davon liefen andere Läufe grün.
+
+Offen bleibt, warum der Host Verbindungen nicht annimmt. Von aussen
+feststellbar ist nur, dass er es zunehmend oft nicht tut. Die Produktion holt
+`fiscal_headline` und die Dimensionen vom selben Host; während eines solchen
+Fensters scheitern sie dort genauso.
+
+Für die Live-Suite ist dafür gesorgt: `live_streak.py` zählt die Läufe seit
+dem letzten grünen, diesen mitgezählt; steht der aktuelle auf `unknown` und
+die Zahl bei mindestens drei (`SCHWELLE = 3`), gilt das als Dauerausfall, und
+`live_issue.cjs` öffnet das Issue doch. Am 16.12. stand die Serie bei 2.
+Einzelne rote Läufe dieser Art verlangen deshalb nichts — erst die Serie.
+
+Dass die Läufe zu so verschiedenen Zeiten liegen, ist ein eigener Befund: Der
 Cron steht auf `27 5 * * *`, gestartet hat GitHub die geplanten Läufe im
-Oktober zwischen 09:35 und 13:23 und am 5.12. um 14:37 — vier bis neun Stunden
-zu spät. «Nachtlauf» heisst hier also nicht Nacht. Wer eine Uhrzeit
-aus dem Cron liest, liest die falsche; die Startzeit steht im Lauf.
+Oktober zwischen 09:35 und 13:23, im Dezember zwischen 00:09 und 23:08. Am
+15.12. startete keiner, am 16.12. zwei. Ein Lauf trägt seinen Kalendertag also
+nicht mehr sicher; wer eine Uhrzeit oder ein Datum aus dem Cron liest, liest
+das falsche. Die Startzeit steht im Lauf.
